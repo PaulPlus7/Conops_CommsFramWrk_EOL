@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Space Mission ConOps, Link Budget & EOL Architecture Simulator</title>
+  <!-- Chart.js Engine CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #030712;
+      --panel-bg: #0b0f19;
+      --card-bg: #111827;
+      --border: #1f293d;
+      --accent-blue: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      background: #020617;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 1.1rem; color: var(--accent-blue); }
+    header span { font-size: 0.8rem; color: var(--text-muted); }
+
+    .app-layout {
+      display: grid;
+      grid-template-columns: 360px 1fr 420px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* Column 1: Parametric Controls */
+    .controls-sidebar {
+      background: var(--panel-bg);
+      border-right: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .unit-title {
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent-blue);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+      margin-top: 4px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 3px; }
+    .field label { font-size: 0.72rem; color: var(--text-muted); }
+    .field input, .field select {
+      background: #030712;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 8px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+    }
+
+    /* Column 2: Visualizer Canvas */
+    .visualizer-pane {
+      position: relative;
+      background: #000;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+    }
+    canvas#spaceCanvas { width: 100%; height: 100%; display: block; }
+
+    .telemetry-hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(11, 15, 25, 0.88);
+      backdrop-filter: blur(4px);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.72rem;
+      color: var(--accent-blue);
+      line-height: 1.45;
+      pointer-events: none;
+    }
+
+    /* Column 3: Dashboard Analytics & Educational Feedback */
+    .dashboard-pane {
+      background: var(--panel-bg);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+    .card h3 { margin: 0 0 6px 0; font-size: 0.78rem; color: var(--accent-blue); }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-family: monospace;
+      margin-bottom: 3px;
+    }
+    .row .val { color: var(--accent-green); }
+
+    .verdict-badge {
+      padding: 8px 10px;
+      border-radius: 4px;
+      font-size: 0.73rem;
+      line-height: 1.35;
+      margin-top: 4px;
+    }
+    .pass { background: rgba(34, 197, 94, 0.12); border: 1px solid var(--accent-green); color: #86efac; }
+    .warn { background: rgba(245, 158, 11, 0.12); border: 1px solid var(--accent-amber); color: #fde68a; }
+    .fail { background: rgba(239, 68, 68, 0.12); border: 1px solid var(--accent-red); color: #fca5a5; }
+
+    .explanation-box {
+      background: #030712;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .explanation-box b { color: var(--text); }
+
+    .chart-container { position: relative; height: 120px; width: 100%; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>HND Space Technologies: ConOps & EOL Systems Engine</h1>
+    <span>Interactive Teaching & Trade-Study Simulator</span>
+  </header>
+
+  <div class="app-layout">
+
+    <!-- INPUT CONTROL SIDEBAR -->
+    <div class="controls-sidebar">
+      
+      <div class="unit-title">1. Mission ConOps State</div>
+      <div class="field">
+        <label>Operational Phase</label>
+        <select id="selPhase" onchange="runSimulation()">
+          <option value="leop">LEOP (Detumbling & Deploy)</option>
+          <option value="commissioning">Commissioning (Checkouts)</option>
+          <option value="routine" selected>Routine Operations (Payload Acquisition)</option>
+          <option value="safe">Safe Mode (Autonomous Contingency)</option>
+          <option value="eol">Decommissioning & EOL Mode</option>
+        </select>
+      </div>
+
+      <div class="unit-title">2. Orbit & Platform Mass</div>
+      <div class="field">
+        <label>Orbit Altitude (h in km)</label>
+        <input type="number" id="inpAltitude" value="700" min="200" max="2000" step="25" oninput="runSimulation()">
+      </div>
+      <div class="field">
+        <label>Dry Spacecraft Mass (kg)</label>
+        <input type="number" id="inpDryMass" value="600" min="50" max="5000" step="25" oninput="runSimulation()">
+      </div>
+
+      <div class="unit-title">3. Spatial Communication Path</div>
+      <div class="field">
+        <label>RF Frequency Band</label>
+        <select id="selBand" onchange="runSimulation()">
+          <option value="sband">S-Band TT&C (2.1 GHz Omnidirectional)</option>
+          <option value="xband" selected>X-Band Payload Downlink (8.2 GHz Directional)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>TX Power (Watts)</label>
+        <input type="number" id="inpTxPower" value="12" min="1" max="100" oninput="runSimulation()">
+      </div>
+      <div class="field">
+        <label>Pass Elevation Angle (Degrees)</label>
+        <input type="number" id="inpElevation" value="45" min="10" max="90" oninput="runSimulation()">
+      </div>
+
+      <div class="unit-title">4. Post-Mission EOL Strategy</div>
+      <div class="field">
+        <label>Disposal Procedure</label>
+        <select id="selEOL" onchange="runSimulation()">
+          <option value="controlled" selected>Direct Controlled Re-entry (SPOUA Impact)</option>
+          <option value="uncontrolled">Uncontrolled Drag Decay (Low Perigee)</option>
+          <option value="dragsail">Passive Drag Augmentation Sail</option>
+          <option value="abandon">Abandon in Orbit (No EOL Burn)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Propulsion Subsystem</label>
+        <select id="selPropulsion" onchange="runSimulation()">
+          <option value="hydrazine">Hydrazine Monopropellant (Isp = 220s)</option>
+          <option value="electric">Hall Effect Thruster (Isp = 1500s)</option>
+          <option value="coldgas">Cold Gas Thruster (Isp = 70s)</option>
+        </select>
+      </div>
+
+      <div class="unit-title">5. Design-for-Demise (D4D) & Passivation</div>
+      <div class="field">
+        <label>Structural Deck & Tank Materials</label>
+        <select id="selMaterial" onchange="runSimulation()">
+          <option value="d4d_aluminum" selected>D4D Compliant (Aluminum-Lithium Alloys)</option>
+          <option value="legacy_titanium">Legacy High-Temp (Titanium / Silicon Carbide)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Passivation Execution (EOL Energy Bleed)</label>
+        <select id="selPassivation" onchange="runSimulation()">
+          <option value="full" selected>Complete (Tank Vent / Battery Discharge)</option>
+          <option value="none">None (Pressurized Tanks & Battery Trapped)</option>
+        </select>
+      </div>
+
+    </div>
+
+    <!-- CANVAS VISUALIZER PANE -->
+    <div class="visualizer-pane">
+      <canvas id="spaceCanvas"></canvas>
+      <div class="telemetry-hud">
+        <b>CONOPS LIVE TELEMETRY STREAM</b><br>
+        Phase: <span id="hudPhase">ROUTINE</span> | Power State: <span id="hudPower">Nominal</span><br>
+        ADCS Mode: <span id="hudADCS">3-Axis Fine Pointing</span> | RF Link: <span id="hudRF">X-Band Downlink</span><br>
+        Pass Window: <span id="hudPass">9.4 min</span> | Link Margin: <span id="hudMargin">+6.2 dB</span><br>
+        De-orbit &Delta;v: <span id="hudDv">185.2 m/s</span> | Orbit Lifetime: <span id="hudLife">0.01 yrs</span>
+      </div>
+    </div>
+
+    <!-- SYSTEM DASHBOARD & ANALYTICS -->
+    <div class="dashboard-pane">
+
+      <!-- ConOps & Subsystems Output -->
+      <div class="card">
+        <h3>1. ConOps State & Subsystems Profile</h3>
+        <div class="row"><span>Power Generation:</span><span class="val" id="outPower">Maximum Array Tracking</span></div>
+        <div class="row"><span>ADCS Configuration:</span><span class="val" id="outADCS">3-Axis Fine (0.01°)</span></div>
+        <div class="row"><span>Payload Data Gate:</span><span class="val" id="outPayload">Active (Buffer Store)</span></div>
+      </div>
+
+      <!-- Spatial Link Budget -->
+      <div class="card">
+        <h3>2. Spatial Link & Communication Paths</h3>
+        <div class="row"><span>Path Loss (FSPL):</span><span class="val" id="outFSPL">177.5 dB</span></div>
+        <div class="row"><span>GS Contact Pass Window:</span><span class="val" id="outPass">9.4 mins</span></div>
+        <div class="row"><span>Calculated Link Margin:</span><span class="val" id="outMargin">+6.2 dB</span></div>
+      </div>
+
+      <!-- De-orbit Mass & Environmental Impact -->
+      <div class="card">
+        <h3>3. EOL & Environmental Risk Metrics</h3>
+        <div class="row"><span>De-orbit Delta-V Required:</span><span class="val" id="outDv">185.2 m/s</span></div>
+        <div class="row"><span>Required Propellant Mass:</span><span class="val" id="outFuel">53.4 kg</span></div>
+        <div class="row"><span>Post-Mission Orbital Lifetime:</span><span class="val" id="outLifetime">0.01 Years</span></div>
+        <div class="row"><span>Ground Casualty Risk:</span><span class="val" id="outCasualty">&lt; 1 in 100,000</span></div>
+      </div>
+
+      <!-- Propellant Mass Comparison Chart -->
+      <div class="card">
+        <h3>Propellant Mass vs ISP Trade Analysis</h3>
+        <div class="chart-container">
+          <canvas id="tradeChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Systems Assessment Verdict -->
+      <div class="card">
+        <h3>Systems Engineering Compliance Verdict</h3>
+        <div id="verdictBox" class="verdict-badge pass">Evaluating setup...</div>
+        <div id="explanationBox" class="explanation-box">Analysis details will populate here...</div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <script>
+    // System Constants
+    const MU = 3.986004418e14;
+    const R_E = 6371000;
+    const G0 = 9.80665;
+    const KB_DB = -228.60;
+
+    const PROPULSION_ISP = {
+      hydrazine: 220,
+      electric: 1500,
+      coldgas: 70
+    };
+
+    let chartInstance = null;
+    let animAngle = 0;
+
+    window.onload = () => {
+      initChart();
+      runSimulation();
+      animateCanvas();
+    };
+
+    function runSimulation() {
+      // Inputs
+      const phase = document.getElementById('selPhase').value;
+      const h_km = parseFloat(document.getElementById('inpAltitude').value) || 700;
+      const m_dry = parseFloat(document.getElementById('inpDryMass').value) || 600;
+
+      const band = document.getElementById('selBand').value;
+      const P_t_W = parseFloat(document.getElementById('inpTxPower').value) || 12;
+      const elevation = parseFloat(document.getElementById('inpElevation').value) || 45;
+
+      const eolStrategy = document.getElementById('selEOL').value;
+      const propType = document.getElementById('selPropulsion').value;
+      const matType = document.getElementById('selMaterial').value;
+      const passivation = document.getElementById('selPassivation').value;
+
+      // 1. ConOps State Evaluation
+      let powerText = "Nominal Array Tracking";
+      let adcsText = "3-Axis Fine Pointing";
+      let payloadText = "Active Acquisition";
+
+      if (phase === 'leop') {
+        powerText = "Array Deploying / Battery Reserve";
+        adcsText = "Active Magnetorquer Detumbling";
+        payloadText = "Disabled (Off)";
+      } else if (phase === 'commissioning') {
+        powerText = "Nominal Generation";
+        adcsText = "Coarse Sensor Calibration";
+        payloadText = "Standby Checkouts";
+      } else if (phase === 'safe') {
+        powerText = "Sun-Pointing Charge Priority";
+        adcsText = "Coarse Sun-Safe Mode";
+        payloadText = "Autonomous Load Shed (Off)";
+      } else if (phase === 'eol') {
+        powerText = "Passivated / Solar Array Isolated";
+        adcsText = "De-orbit Burn Targeting Alignment";
+        payloadText = "Terminated";
+      }
+
+      // 2. Spatial Link Calculations
+      const f_Hz = band === 'xband' ? 8.2e9 : 2.1e9;
+      const G_t = band === 'xband' ? 12.0 : 0.0; // Omnidirectional for S-Band
+      const R_bps = band === 'xband' ? 100e6 : 256e3; // High rate for X, low for S
+
+      const passWindow = (elevation / 90) * 12.5; // minutes
+      const r_orbit = R_E + (h_km * 1000);
+      const slantRange_m = (h_km * 1000) / Math.sin((elevation * Math.PI) / 180);
+      const c = 299792458;
+
+      const FSPL = 20 * Math.log10(slantRange_m) + 20 * Math.log10(f_Hz) + 20 * Math.log10((4 * Math.PI) / c);
+      
+      const P_t_dBW = 10 * Math.log10(P_t_W);
+      const EIRP = P_t_dBW + G_t - 1.5; // 1.5 dB cable loss
+      const G_r = band === 'xband' ? 45.0 : 22.0; // Large dish for X, small for S
+      const P_r = EIRP - FSPL + G_r - 2.0; // 2 dB atmospheric loss
+
+      const R_dB = 10 * Math.log10(R_bps);
+      const T_sys_dB = 10 * Math.log10(200); 
+      const EbN0 = P_r - R_dB - KB_DB - T_sys_dB;
+      const reqEbN0 = band === 'xband' ? 5.0 : 3.0;
+      const linkMargin = EbN0 - reqEbN0;
+
+      // 3. EOL & Orbital Lifetime Calculations
+      let deltaV = 0;
+      let lifetime = 25.0; // default baseline
+
+      if (eolStrategy === 'controlled') {
+        const r_perigee = R_E + 80000; // 80 km perigee burn
+        const a_trans = (r_orbit + r_perigee) / 2;
+        const v_circ = Math.sqrt(MU / r_orbit);
+        const v_trans = Math.sqrt(MU * ((2 / r_orbit) - (1 / a_trans)));
+        deltaV = v_circ - v_trans;
+        lifetime = 0.01;
+      } else if (eolStrategy === 'uncontrolled') {
+        deltaV = 35.0; // partial perigee lowering
+        lifetime = 1.8 + (h_km / 800);
+      } else if (eolStrategy === 'dragsail') {
+        deltaV = 0.0;
+        lifetime = 0.6 + (h_km / 1200);
+      } else if (eolStrategy === 'abandon') {
+        deltaV = 0.0;
+        lifetime = Math.pow(h_km / 300, 3.2); // exponential orbital decay
+      }
+
+      const isp = PROPULSION_ISP[propType];
+      const fuelMass = deltaV > 0 ? m_dry * (Math.exp(deltaV / (isp * G0)) - 1) : 0;
+
+      let casualtyRisk = "< 1 in 100,000";
+      let casualtyVal = 0.000001;
+
+      if (matType === 'legacy_titanium' && eolStrategy !== 'dragsail') {
+        casualtyRisk = "1 in 2,500 (HIGH)";
+        casualtyVal = 0.0004;
+      }
+
+      // Update UI Telemetry Displays
+      document.getElementById('outPower').innerText = powerText;
+      document.getElementById('outADCS').innerText = adcsText;
+      document.getElementById('outPayload').innerText = payloadText;
+
+      document.getElementById('outFSPL').innerText = FSPL.toFixed(1) + " dB";
+      document.getElementById('outPass').innerText = passWindow.toFixed(1) + " mins";
+      document.getElementById('outMargin').innerText = (linkMargin >= 0 ? "+" : "") + linkMargin.toFixed(2) + " dB";
+
+      document.getElementById('outDv').innerText = deltaV.toFixed(1) + " m/s";
+      document.getElementById('outFuel').innerText = fuelMass.toFixed(2) + " kg";
+      document.getElementById('outLifetime').innerText = lifetime.toFixed(2) + " Years";
+      document.getElementById('outCasualty').innerText = casualtyRisk;
+
+      // Update HUD
+      document.getElementById('hudPhase').innerText = phase.toUpperCase();
+      document.getElementById('hudPower').innerText = phase === 'safe' ? "Load Shedding" : "Nominal";
+      document.getElementById('hudADCS').innerText = adcsText;
+      document.getElementById('hudRF').innerText = band === 'xband' ? "X-Band Payload" : "S-Band TT&C";
+      document.getElementById('hudPass').innerText = passWindow.toFixed(1) + " min";
+      document.getElementById('hudMargin').innerText = (linkMargin >= 0 ? "+" : "") + linkMargin.toFixed(1) + " dB";
+      document.getElementById('hudDv').innerText = deltaV.toFixed(1) + " m/s";
+      document.getElementById('hudLife').innerText = lifetime.toFixed(2) + " yrs";
+
+      // Systems Verdict Engine
+      evaluateArchitecture(phase, band, linkMargin, eolStrategy, lifetime, casualtyVal, passivation, propType, fuelMass, m_dry);
+
+      // Update Chart
+      updateChart(m_dry, deltaV);
+    }
+
+    function evaluateArchitecture(phase, band, linkMargin, eolStrategy, lifetime, casualtyVal, passivation, propType, fuelMass, dryMass) {
+      const box = document.getElementById('verdictBox');
+      const exp = document.getElementById('explanationBox');
+      let status = "pass";
+      let title = "FULLY COMPLIANT ARCHITECTURE";
+      let reasons = [];
+
+      // ConOps & RF Checks
+      if (phase === 'safe' && band === 'xband') {
+        status = "warn";
+        reasons.push("<b>ConOps Mismatch:</b> Safe mode requires broad-beam S-Band TT&C coverage. Directing narrow-beam X-Band during a tumbling contingency will lose ground lock.");
+      }
+      if (linkMargin < 0.0) {
+        status = "fail";
+        reasons.push("<b>Negative Link Margin (" + linkMargin.toFixed(1) + " dB):</b> Communication path will drop data packets. Increase TX power or lower bitrate.");
+      }
+
+      // EOL & Regulatory Checks
+      if (eolStrategy === 'abandon' || lifetime > 5.0) {
+        status = "fail";
+        reasons.push("<b>Regulatory Violation (FCC / IADC 5-Year Rule):</b> Orbit lifetime of " + lifetime.toFixed(1) + " years exceeds the 5-year post-mission decay mandate, increasing Kessler Syndrome risk.");
+      }
+      if (casualtyVal > 0.0001) {
+        status = "fail";
+        reasons.push("<b>Earth Environment Hazard:</b> Ground casualty risk exceeds 1 in 10,000 threshold ($10^{-4}$). Non-demisable Titanium/SiC components survive re-entry.");
+      }
+      if (passivation === 'none' && phase === 'eol') {
+        status = "warn";
+        reasons.push("<b>Unpassivated Energy Source:</b> Leaving pressurized propellant tanks or un-shorted batteries at EOL creates high risk of accidental orbital explosion.");
+      }
+      if (propType === 'coldgas' && fuelMass > dryMass * 0.25) {
+        status = "fail";
+        reasons.push("<b>Propulsion Mass Overload:</b> Low-Isp Cold Gas requires " + fuelMass.toFixed(1) + " kg of propellant, exceeding maximum mass fraction limits.");
+      }
+
+      // Final Verdict Rendering
+      if (status === 'pass') {
+        box.className = "verdict-badge pass";
+        box.innerHTML = "<b>" + title + "</b>";
+        exp.innerHTML = "<b>Teaching Analysis:</b> This design balances operational communication paths, maintains positive link margins, satisfies the 5-year IADC space debris mandate, and ensures atmospheric demise via passivation and demisable materials.";
+      } else if (status === 'warn') {
+        box.className = "verdict-badge warn";
+        box.innerHTML = "<b>WARNING: SUB-OPTIMAL SYSTEM DESIGN</b>";
+        exp.innerHTML = "<b>System Issues Found:</b><br>• " + reasons.join("<br>• ");
+      } else {
+        box.className = "verdict-badge fail";
+        box.innerHTML = "<b>NON-COMPLIANT SYSTEM ARCHITECTURE</b>";
+        exp.innerHTML = "<b>Critical Violations Found:</b><br>• " + reasons.join("<br>• ");
+      }
+    }
+
+    function initChart() {
+      const ctx = document.getElementById('tradeChart').getContext('2d');
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Hydrazine (220s)', 'Electric (1500s)', 'Cold Gas (70s)'],
+          datasets: [{
+            label: 'Propellant Mass (kg)',
+            data: [0, 0, 0],
+            backgroundColor: ['#38bdf8', '#22c55e', '#ef4444'],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { grid: { color: '#1f293d' }, ticks: { color: '#94a3b8', font: { size: 9 } } },
+            x: { grid: { display: false }, ticks: { color: '#f8fafc', font: { size: 9 } } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function updateChart(m_dry, deltaV) {
+      if (!chartInstance) return;
+      const hyd = deltaV > 0 ? m_dry * (Math.exp(deltaV / (220 * G0)) - 1) : 0;
+      const ele = deltaV > 0 ? m_dry * (Math.exp(deltaV / (1500 * G0)) - 1) : 0;
+      const cld = deltaV > 0 ? m_dry * (Math.exp(deltaV / (70 * G0)) - 1) : 0;
+
+      chartInstance.data.datasets[0].data = [hyd.toFixed(1), ele.toFixed(1), cld.toFixed(1)];
+      chartInstance.update();
+    }
+
+    function animateCanvas() {
+      const canvas = document.getElementById('spaceCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2 + 30;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw Earth Globe
+      const earthRadius = 75;
+      const grad = ctx.createRadialGradient(cx - 15, cy - 15, 10, cx, cy, earthRadius);
+      grad.addColorStop(0, '#38bdf8');
+      grad.addColorStop(0.7, '#1d4ed8');
+      grad.addColorStop(1, '#020617');
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, earthRadius, 0, 2 * Math.PI);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = '#3b82f6';
+      ctx.stroke();
+
+      // Ground Station Node
+      const gsY = cy - earthRadius;
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(cx - 4, gsY - 6, 8, 6);
+
+      // Satellite Orbit
+      const h_km = parseFloat(document.getElementById('inpAltitude').value) || 700;
+      const orbitRadius = earthRadius + (h_km / 12);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, orbitRadius, Math.PI, 2 * Math.PI);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.stroke();
+
+      // Satellite Node Position
+      animAngle += 0.008;
+      const satX = cx + orbitRadius * Math.cos(Math.PI + animAngle % Math.PI);
+      const satY = cy + orbitRadius * Math.sin(Math.PI + animAngle % Math.PI);
+
+      ctx.beginPath();
+      ctx.arc(satX, satY, 5, 0, 2 * Math.PI);
+      ctx.fillStyle = '#22c55e';
+      ctx.fill();
+
+      // Communication Path Ray
+      const band = document.getElementById('selBand').value;
+      ctx.beginPath();
+      ctx.moveTo(satX, satY);
+      ctx.lineTo(cx, gsY);
+      ctx.strokeStyle = band === 'xband' ? 'rgba(56, 189, 248, 0.75)' : 'rgba(245, 158, 11, 0.75)';
+      ctx.lineWidth = band === 'xband' ? 2 : 1;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+
+      requestAnimationFrame(animateCanvas);
+    }
+  </script>
+</body>
+</html>
